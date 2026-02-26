@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dashboard Service</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  </head>
+  <body>
+    <header class="app-header">
+      <h1>Dashboard Service</h1>
+      <p>Standalone dashboard microservice for sources, pipeline, observability, newsletter workflow, and revision governance.</p>
+      <div class="row top-actions">
+        <button id="runPipelineBtn">Run Pipeline</button>
+        <span id="healthBadge">checking...</span>
+      </div>
+      <section id="pipelineRunPanel" class="pipeline-run-panel hidden" aria-live="polite">
+        <div class="row pipeline-run-header">
+          <div class="pipeline-progress-wrap">
+            <div class="row pipeline-progress-meta">
+              <strong id="pipelineProgressLabel">Pipeline idle</strong>
+              <span id="pipelineProgressMeta" class="muted"></span>
+            </div>
+            <progress id="pipelineProgress" value="0" max="100"></progress>
+          </div>
+          <button id="pipelineHideBtn" type="button">Hide</button>
+        </div>
+        <textarea id="pipelineLogStream" class="pipeline-log-stream" rows="9" readonly></textarea>
+      </section>
+    </header>
+
+    <nav class="tab-nav">
+      <button data-tab="overview" class="active">Overview</button>
+      <button data-tab="sources">Sources</button>
+      <button data-tab="cpo-sources">CPO Sources</button>
+      <button data-tab="cpo-pipeline">CPO Pipeline</button>
+      <button data-tab="cpo-results">CPO Results</button>
+      <button data-tab="xusers">X Users</button>
+      <button data-tab="news">News</button>
+      <button data-tab="news-tr">TR News</button>
+      <button data-tab="local-llm">Local LLM</button>
+      <button data-tab="llm-editor">LLM Editor</button>
+      <button data-tab="observability">Observability</button>
+      <button data-tab="newsletter">Newsletter</button>
+      <button data-tab="newsletter-tr">TR Newsletter</button>
+      <button data-tab="versions">Version Studio</button>
+      <button data-tab="config">Config & Secrets</button>
+      <button data-tab="logs">Logs</button>
+    </nav>
+
+    <main class="app-main">
+      <section id="tab-overview" class="tab active">
+        <h2>Overview</h2>
+        <div id="statsCards" class="cards"></div>
+        <h3>Latest Post</h3>
+        <article id="latestPost"></article>
+        <h3>Pipeline Runs</h3>
+        <div id="runsTable"></div>
+      </section>
+
+      <section id="tab-sources" class="tab">
+        <h2>Sources</h2>
+        <div class="row">
+          <input id="sourceIdInput" placeholder="Source ID (empty=create)" />
+          <select id="sourceTypeInput">
+            <option value="rss">rss</option>
+            <option value="scrape">scrape</option>
+            <option value="x">x</option>
+            <option value="grok">grok</option>
+          </select>
+          <input id="sourcePriorityInput" placeholder="Priority (lower=higher)" value="100" />
+          <input id="sourceNameInput" placeholder="Source name" />
+          <input id="sourcePollingInput" placeholder="Polling minutes" value="1440" />
+          <select id="sourceEnabledInput">
+            <option value="true">enabled</option>
+            <option value="false">disabled</option>
+          </select>
+        </div>
+        <label>Tags JSON <textarea id="sourceTagsInput" rows="2">[]</textarea></label>
+        <label>Config JSON <textarea id="sourceConfigInput" rows="4">{}</textarea></label>
+        <div class="row">
+          <label><input type="checkbox" id="sourceAuthUpdateInput" /> Update authJson (advanced)</label>
+          <span class="muted">Auth payloads are never displayed back; prefer Config & Secrets for tokens.</span>
+        </div>
+        <label>Auth JSON (optional) <textarea id="sourceAuthInput" rows="2" placeholder="null">null</textarea></label>
+        <div class="row">
+          <button id="sourceSaveBtn">Create / Update Source</button>
+          <input id="sourceToggleIdInput" placeholder="Toggle source ID" />
+          <select id="sourceToggleEnabledInput">
+            <option value="true">enable</option>
+            <option value="false">disable</option>
+          </select>
+          <button id="sourceToggleBtn">Toggle</button>
+          <input id="sourceDeleteIdInput" placeholder="Delete source ID" />
+          <button id="sourceDeleteBtn">Delete</button>
+        </div>
+        <div class="row">
+          <input id="sourceTestLimitInput" placeholder="Test limit" value="20" />
+          <button id="sourceTestBtn">Test Scrape + Signals</button>
+          <span id="sourceTestStatus" class="muted"></span>
+        </div>
+        <div id="sourceTestOutput"></div>
+        <div id="sourcesTable"></div>
+      </section>
+
+      <section id="tab-cpo-sources" class="tab">
+        <h2>CPO Source Control</h2>
+        <p class="muted">Control which CPO sources scrapers hit and enable/disable source configs. Tenant is auto-derived from CPO key (1 CPO scraper = 1 tenant).</p>
+        <div class="row cpo-source-toolbar">
+          <label class="inline-field">Tenant <input id="cpoSourceTenantFilter" placeholder="default" /></label>
+          <input id="cpoSourceSearchFilter" placeholder="search cpo/name/url/scraper" />
+          <label class="inline-check"><input type="checkbox" id="cpoSourceEnabledOnly" /> Enabled only</label>
+          <button id="cpoSourceRefreshBtn" type="button">Refresh Sources</button>
+          <button id="cpoSourceOpenEditorBtn" type="button">Open Editor</button>
+          <span id="cpoSourceFilterSummary" class="muted"></span>
+        </div>
+        <div id="cpoSourcesTable"></div>
+      </section>
+
+      <section id="tab-cpo-pipeline" class="tab">
+        <h2>CPO Pricing Pipeline</h2>
+        <p class="muted">Start the pricing pipeline, orchestrate scraper workers, and ingest/compare outputs.</p>
+        <div class="row">
+          <input id="cpoPipelineTenantIdsInput" placeholder="tenant IDs (csv, optional)" />
+          <input id="cpoPipelineCpoKeysInput" placeholder="CPO keys (csv, optional)" />
+        </div>
+        <div class="row">
+          <label class="inline-field">Scraper workers <input id="cpoPipelineScraperConcurrencyInput" value="4" /></label>
+          <label class="inline-field">Aggregator workers <input id="cpoPipelineAggregatorConcurrencyInput" value="2" /></label>
+          <label class="inline-field">Timeout ms <input id="cpoPipelineTimeoutInput" value="120000" /></label>
+          <label class="inline-check"><input type="checkbox" id="cpoPipelineStrictInput" /> Strict invariants</label>
+        </div>
+        <div class="row">
+          <button id="cpoPipelinePlanBtn" type="button">Refresh Plan</button>
+          <button id="cpoPipelineRunBtn" type="button">Run Pipeline</button>
+          <span id="cpoPipelineRunStatus" class="muted"></span>
+        </div>
+        <div class="panel">
+          <div class="row">
+            <h3>Scheduler Jobs</h3>
+            <button id="cpoSchedulerJobsRefreshBtn" type="button">Refresh Jobs</button>
+            <span id="cpoSchedulerJobsStatus" class="muted"></span>
+          </div>
+          <div id="cpoSchedulerJobsTable"></div>
+        </div>
+        <div id="cpoPipelinePlanSummary"></div>
+        <div class="split-grid">
+          <div>
+            <h3>Tenant Summary</h3>
+            <div id="cpoPipelineTenantResults"></div>
+            <h3>Source Summary</h3>
+            <div id="cpoPipelineSourceResults"></div>
+          </div>
+          <div class="panel sticky-panel">
+            <h3>Raw Run Output</h3>
+            <textarea id="cpoPipelineRawOutput" rows="24" readonly placeholder="Pipeline response will be shown here"></textarea>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-cpo-results" class="tab">
+        <h2>CPO Results & Notifications</h2>
+        <p class="muted">Review latest persisted pricing/comparison results and acknowledge notifications.</p>
+        <div class="row">
+          <input id="cpoResultsTenantFilter" placeholder="tenant id (optional)" />
+          <input id="cpoResultsCpoFilter" placeholder="CPO keys (csv, optional)" />
+          <label class="inline-check"><input type="checkbox" id="cpoResultsIncludeDisabled" checked /> Include disabled</label>
+          <button id="cpoResultsRefreshBtn" type="button">Refresh Results</button>
+        </div>
+        <h3>Latest Results</h3>
+        <div id="cpoResultsTable"></div>
+        <h3>Open Notifications</h3>
+        <div id="cpoNotificationsTable"></div>
+      </section>
+
+      <section id="tab-xusers" class="tab">
+        <h2>X Users</h2>
+        <p class="muted">Manage X/Twitter handles as sources. Preview fetches the most recent posts and runs dedup clustering across the combined set.</p>
+        <div class="row">
+          <input id="xSourceIdInput" placeholder="Source ID (empty=create)" />
+          <input id="xSourcePriorityInput" placeholder="Priority (lower=higher)" value="50" />
+          <select id="xSourceEnabledInput">
+            <option value="true">enabled</option>
+            <option value="false">disabled</option>
+          </select>
+          <input id="xSourceNameInput" placeholder="Source name (unique)" />
+          <input id="xHandleInput" placeholder="Handle (e.g. tesla)" />
+          <input id="xLimitInput" placeholder="Per-user limit" value="10" />
+          <input id="xPollingInput" placeholder="Polling minutes" value="60" />
+        </div>
+        <label>Tags JSON <textarea id="xTagsInput" rows="2">[]</textarea></label>
+        <div class="row">
+          <button id="xUserSaveBtn">Create / Update X User</button>
+          <input id="xUserDeleteIdInput" placeholder="Delete source ID" />
+          <button id="xUserDeleteBtn">Delete</button>
+        </div>
+
+        <div class="row">
+          <input id="xPreviewLimitInput" placeholder="Total preview limit" value="10" />
+          <input id="xPreviewPerUserInput" placeholder="Per-user fetch" value="10" />
+          <button id="xPreviewBtn">Preview & Dedup</button>
+        </div>
+        <div id="xPreviewOutput"></div>
+        <div id="xUsersTable"></div>
+      </section>
+
+      <section id="tab-news" class="tab">
+        <h2>News History</h2>
+        <div class="row">
+          <input id="newsArticleIdInput" placeholder="Article ID" />
+          <select id="newsStatusInput">
+            <option value="new">new</option>
+            <option value="duplicate">duplicate</option>
+            <option value="ignored">ignored</option>
+            <option value="selected">selected</option>
+          </select>
+          <button id="newsStatusBtn">Update Status</button>
+          <input id="newsClusterIdInput" placeholder="Cluster ID" />
+          <button id="newsClusterBtn">View Cluster</button>
+        </div>
+        <div class="row">
+          <button id="newsBackfillBtn" type="button">Backfill Full Text (last 3 days)</button>
+          <label class="inline-field">Days <input id="newsBackfillDaysInput" value="3" /></label>
+          <label class="inline-field">Limit <input id="newsBackfillLimitInput" value="150" /></label>
+          <span id="newsBackfillStatus" class="muted"></span>
+        </div>
+        <div class="row">
+          <label class="inline-field">Trend pack
+            <select id="newsTrendPackInput">
+              <option value="">all</option>
+            </select>
+          </label>
+          <label class="inline-field">2026 trend
+            <select id="newsTrendFlagInput">
+              <option value="">all</option>
+              <option value="true">true</option>
+              <option value="false">false</option>
+            </select>
+          </label>
+          <label class="inline-field">Jargon min <input id="newsJargonMinInput" placeholder="0" /></label>
+          <label class="inline-field">Jargon max <input id="newsJargonMaxInput" placeholder="10" /></label>
+          <button id="newsFiltersApplyBtn" type="button">Apply Filters</button>
+          <button id="newsFiltersResetBtn" type="button">Reset Filters</button>
+        </div>
+        <div id="newsClusterDetails"></div>
+        <div id="newsTable"></div>
+      </section>
+
+      <section id="tab-news-tr" class="tab">
+        <h2>Turkish News</h2>
+        <p class="muted">Derived Turkish variants (playful daily tone) stored separately from original scraped news.</p>
+        <div class="row">
+          <input id="trNewsSearchInput" placeholder="Search Turkish variants..." />
+          <button id="trNewsRefreshBtn">Refresh</button>
+        </div>
+        <div class="split-grid">
+          <div id="trNewsTable"></div>
+          <div id="trNewsDetail" class="panel sticky-panel"><p class="muted">Select a variant UUID to inspect payload and response.</p></div>
+        </div>
+      </section>
+
+      <section id="tab-local-llm" class="tab">
+        <h2>Local LLM Studio</h2>
+        <p class="muted">Send prompts to a local OpenAI-compatible LLM server (llama.cpp, vLLM, etc). Save runs, inspect payloads, and chat with article context.</p>
+
+        <div class="row">
+          <input id="localLlmArticleIdInput" placeholder="Article ID (optional)" />
+          <button id="localLlmLoadArticleBtn" type="button">Load Article</button>
+          <label class="inline-check"><input type="checkbox" id="localLlmIncludeContext" checked /> Include article context</label>
+          <input id="localLlmRunLabelInput" placeholder="Run label (optional)" />
+          <label>Provider
+            <select id="localLlmProviderSelect">
+              <option value="local">local</option>
+              <option value="huggingface">huggingface</option>
+            </select>
+          </label>
+          <label>Model
+            <select id="localLlmModelSelect">
+              <option value="phi4:latest" data-provider="local">phi4:latest (local)</option>
+              <option value="ytu-ce-cosmos/Turkish-Gemma-9b-T1" data-provider="local">ytu-ce-cosmos/Turkish-Gemma-9b-T1 (local)</option>
+              <option value="llama3.1:8b" data-provider="local">llama3.1:8b (local)</option>
+              <option value="ytu-ce-cosmos/Turkish-Llama-8b-Instruct-v0.1" data-provider="huggingface">ytu-ce-cosmos/Turkish-Llama-8b-Instruct-v0.1 (huggingface)</option>
+            </select>
+          </label>
+          <label>Temp <input id="localLlmTemperatureInput" value="0.6" /></label>
+          <label>Max tokens <input id="localLlmMaxTokensInput" value="1200" /></label>
+          <button id="localLlmSendPromptBtn" type="button">Send Prompt</button>
+        </div>
+
+        <div class="split-grid">
+          <div class="panel">
+            <h3>Prompt Playground</h3>
+            <label class="nl-field">System prompt
+              <textarea id="localLlmSystemPromptInput" rows="3" placeholder="Optional system instruction"></textarea>
+            </label>
+            <label class="nl-field">User prompt
+              <textarea id="localLlmUserPromptInput" rows="7" placeholder="Write the task prompt here"></textarea>
+            </label>
+            <div class="row local-llm-status-row">
+              <span id="localLlmPromptStatus" class="muted"></span>
+              <button id="localLlmCreateSessionBtn" type="button">Create Chat Session</button>
+            </div>
+            <label class="nl-field">Response
+              <textarea id="localLlmPromptResponse" rows="10" readonly placeholder="Model response will appear here"></textarea>
+            </label>
+          </div>
+          <div id="localLlmArticleContext" class="panel sticky-panel"><p class="muted">Load an article to attach it as context and start a chat.</p></div>
+        </div>
+
+        <h3>Saved Runs</h3>
+        <div class="split-grid">
+          <div id="localLlmRunsTable"></div>
+          <div id="localLlmRunDetail" class="panel sticky-panel"><p class="muted">Select a run UUID to inspect payload and response.</p></div>
+        </div>
+
+        <h3>Chat Sessions</h3>
+        <div class="split-grid">
+          <div id="localLlmSessionsTable"></div>
+          <div id="localLlmChatPanel" class="panel sticky-panel"><p class="muted">Select a session to open the chat.</p></div>
+        </div>
+      </section>
+
+      <section id="tab-llm-editor" class="tab">
+        <h2>LLM Editor (Reactive)</h2>
+        <p class="muted">Prepare long news payloads (3+ pages) for local ytu model with token-aware chunking and one-click handoff to Local LLM.</p>
+        <div class="row">
+          <button id="llmEditorPreset3PagesBtn" type="button">Use 3-Page Preset</button>
+          <button id="llmEditorApplyToLocalBtn" type="button">Apply To Local LLM</button>
+          <button id="llmEditorOpenLocalTabBtn" type="button">Open Local LLM Tab</button>
+          <span id="llmEditorApplyStatus" class="muted"></span>
+        </div>
+        <div class="row">
+          <label class="inline-field">Max input tokens <input id="llmEditorMaxInputTokens" value="7000" /></label>
+          <label class="inline-field">Overlap tokens <input id="llmEditorOverlapTokens" value="400" /></label>
+          <label class="inline-field">Output tokens <input id="llmEditorOutputTokens" value="1400" /></label>
+          <label class="inline-field">Temperature <input id="llmEditorTemperature" value="0.2" /></label>
+          <label class="inline-field">Chunk <select id="llmEditorChunkIndex"></select></label>
+        </div>
+        <div id="llmEditorStats" class="cards"></div>
+        <div class="split-grid llm-editor-grid">
+          <div class="panel">
+            <h3>Source Text</h3>
+            <textarea id="llmEditorSourceInput" rows="18" placeholder="Paste long article or merged news text here..."></textarea>
+          </div>
+          <div class="panel sticky-panel">
+            <h3>Chunk Preview</h3>
+            <textarea id="llmEditorChunkPreview" rows="18" readonly placeholder="Reactive chunk preview appears here"></textarea>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-observability" class="tab">
+        <h2>Observability</h2>
+        <div class="row">
+          <canvas id="articlesChart"></canvas>
+          <canvas id="runsChart"></canvas>
+        </div>
+        <div id="recoveryMetrics"></div>
+      </section>
+
+      <section id="tab-newsletter" class="tab">
+        <h2>Newsletter Preview</h2>
+        <div class="row">
+          <label>Status <select id="newsletterStatus"><option value="">all</option><option>draft</option><option>authorized</option><option>posted</option><option>manual_posted</option><option>deleted</option></select></label>
+          <button id="refreshNewsletter">Refresh</button>
+        </div>
+        <div id="newsletterDocs"></div>
+        <div id="newsletterEditor"></div>
+      </section>
+
+      <section id="tab-newsletter-tr" class="tab">
+        <h2>Turkish Newsletters</h2>
+        <p class="muted">Newsletters are stored as (collection + language variants) documents in DB. This view focuses on Turkish variants.</p>
+        <div class="row">
+          <label>Status <select id="newsletterTrStatus"><option value="">all</option><option>draft</option><option>authorized</option><option>posted</option><option>manual_posted</option><option>deleted</option></select></label>
+          <button id="refreshNewsletterTr">Refresh</button>
+        </div>
+        <div id="newsletterTrDocs"></div>
+        <div id="newsletterTrPreview"></div>
+      </section>
+
+      <section id="tab-versions" class="tab">
+        <h2>Version Studio</h2>
+        <p class="muted">Inspect version payloads, metadata, result deltas, transaction events, and integration logs.</p>
+        <div class="row vs-toolbar">
+          <label>Document
+            <select id="versionDocSelect"></select>
+          </label>
+          <label>Collection
+            <select id="versionCollectionSelect"></select>
+          </label>
+          <label>Language
+            <select id="versionLanguageSelect">
+              <option value="en">en</option>
+              <option value="tr">tr</option>
+            </select>
+          </label>
+          <button id="versionLayoutSwitch" type="button" title="Switch Version Studio layout">Layout: Stacked</button>
+          <button id="versionRefreshBtn">Refresh Version Data</button>
+        </div>
+        <div class="version-studio-grid">
+          <section class="vs-panel">
+            <h3>Version History</h3>
+            <div id="versionHistoryTable"></div>
+          </section>
+          <section class="vs-panel">
+            <h3>Version Inspector</h3>
+            <div id="versionInspector"><p class="muted">Select a versionId to inspect full details.</p></div>
+          </section>
+        </div>
+      </section>
+
+      <section id="tab-config" class="tab">
+        <h2>Config & Secrets</h2>
+        <div class="row">
+          <input id="internalAuthUserInput" placeholder="Internal API username" />
+          <input id="internalAuthPassInput" type="password" placeholder="Internal API password" />
+          <button id="internalAuthLoginBtn">Authenticate</button>
+          <button id="internalAuthLogoutBtn">Logout</button>
+          <span id="internalAuthStatus" class="muted"></span>
+        </div>
+        <div class="row">
+          <input id="configKeyInput" placeholder="Config key (e.g. DAILY_POST_LANGUAGE)" />
+          <input id="configValueInput" placeholder="Value" />
+          <button id="configUpdateBtn">Update Config</button>
+        </div>
+        <div id="configTable"></div>
+        <div class="row">
+          <input id="secretKeyInput" placeholder="Secret key (e.g. OPENAI_API_KEY)" />
+          <input id="secretValueInput" placeholder="Secret value" />
+          <button id="secretSetBtn">Set Secret</button>
+          <button id="secretClearBtn">Clear Secret</button>
+        </div>
+        <div id="secretsTable"></div>
+      </section>
+
+      <section id="tab-logs" class="tab">
+        <h2>Recent Logs</h2>
+        <div class="row">
+          <label>Run ID <input id="logsRunId" placeholder="runId (optional)" /></label>
+          <label>Level
+            <select id="logsLevel">
+              <option value="">all</option>
+              <option value="info">info</option>
+              <option value="warning">warning</option>
+              <option value="error">error</option>
+            </select>
+          </label>
+          <label>Limit <input id="logsLimit" value="100" /></label>
+          <button id="logsRefreshBtn">Refresh Logs</button>
+        </div>
+        <div id="logsTable"></div>
+      </section>
+    </main>
+
+    <script type="module" src="./app.js"></script>
+
+    <div id="newsDetailModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="newsDetailModalTitle">
+      <div class="modal-backdrop" data-close-news-detail-modal="true"></div>
+      <div class="modal-card news-detail-modal-card">
+        <div class="row modal-header">
+          <h3 id="newsDetailModalTitle">News Detail</h3>
+          <button id="newsDetailModalClose" type="button">Close</button>
+        </div>
+        <div id="newsDetailModalBody"><p class="muted">Select an article to view full details.</p></div>
+      </div>
+    </div>
+
+    <div id="pipelineSummaryModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pipelineSummaryTitle">
+      <div class="modal-backdrop" data-close-modal="true"></div>
+      <div class="modal-card">
+        <div class="row modal-header">
+          <div>
+            <h3 id="pipelineSummaryTitle">Pipeline Summary</h3>
+            <p id="pipelineSummarySubtitle" class="muted"></p>
+          </div>
+          <button id="pipelineModalClose" type="button">Close</button>
+        </div>
+        <div id="pipelineSummaryBody"></div>
+        <div class="row modal-actions">
+          <button id="pipelineApproveConvertBtn" type="button">Approve & Convert to TR</button>
+          <button id="pipelineOpenNewsletterBtn" type="button">Open Newsletter</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="cpoResultModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="cpoResultModalTitle">
+      <div class="modal-backdrop" data-close-cpo-result-modal="true"></div>
+      <div class="modal-card">
+        <div class="row modal-header">
+          <h3 id="cpoResultModalTitle">CPO Comparison</h3>
+          <button id="cpoResultModalClose" type="button">Close</button>
+        </div>
+        <div id="cpoResultModalBody"></div>
+      </div>
+    </div>
+
+    <div id="cpoSourceEditorModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="cpoSourceEditorTitle">
+      <div class="modal-backdrop" data-close-cpo-source-editor-modal="true"></div>
+      <div class="modal-card cpo-source-editor-card">
+        <div class="row modal-header">
+          <h3 id="cpoSourceEditorTitle">CPO Source Editor</h3>
+          <button id="cpoSourceEditorModalClose" type="button">Close</button>
+        </div>
+
+        <div class="cpo-source-editor-grid">
+          <input id="cpoSourceCpoKeyInput" placeholder="cpo key (required)" />
+          <input id="cpoSourceNameInput" placeholder="display name" />
+          <input id="cpoSourceTenantInput" placeholder="tenant id (derived from cpo key)" readonly />
+          <select id="cpoSourceEnabledInput">
+            <option value="true">enabled</option>
+            <option value="false">disabled</option>
+          </select>
+          <input id="cpoSourcePriorityInput" placeholder="priority" value="100" />
+          <input id="cpoSourceScraperKeyInput" placeholder="scraper key" />
+          <select id="cpoSourceTypeInput">
+            <option value="official">official</option>
+            <option value="aggregator">aggregator</option>
+          </select>
+          <input id="cpoSourceTargetUrlInput" placeholder="target URL hint (optional)" />
+        </div>
+
+        <div class="row modal-actions">
+          <button id="cpoSourceApplyBtn" type="button">Apply Config</button>
+          <button type="button" data-close-cpo-source-editor-modal="true">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

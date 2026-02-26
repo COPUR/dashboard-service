@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Daily News Agent Login</title>
+    <link rel="stylesheet" href="/login/login.css" />
+  </head>
+  <body>
+    <main class="login-shell">
+      <section class="login-card">
+        <p class="kicker">Internal Gateway</p>
+        <h1>Sign in to Daily News Agent</h1>
+        <p class="lead">Authentication is handled by Keycloak with PKCE for public clients.</p>
+
+        <div id="loginMessage" class="message muted">Loading authentication configuration...</div>
+
+        <div class="actions">
+          <button id="loginBtn" type="button">Sign in with Keycloak</button>
+          <a class="secondary" href="/api/health">Health</a>
+        </div>
+
+        <p class="footnote">After login you will be redirected to the dashboard or your requested page.</p>
+      </section>
+    </main>
+
+    <script type="module" src="/login/login.js"></script>
+  </body>
+</html>

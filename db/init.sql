@@ -1,0 +1,2 @@
+-- Database initialization placeholder.
+-- Creation-only scripts are allowed in this repository.

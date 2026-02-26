@@ -1,0 +1,16 @@
+// This repository keeps schema/migration assets only when needed by dashboard-service.
+// No business data or seeded runtime datasets are allowed.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model MigrationGuardrailPlaceholder {
+  id        Int      @id @default(autoincrement())
+  createdAt DateTime @default(now())
+}

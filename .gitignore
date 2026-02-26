@@ -1,0 +1,21 @@
+# Node
+node_modules/
+.npm-cache/
+dist/
+coverage/
+
+# Local env
+.env
+
+# Runtime/local data
+.runtime/
+data/
+*.db
+*.sqlite
+*.sqlite3
+*.csv
+*.tsv
+*.jsonl
+
+# OS
+.DS_Store
