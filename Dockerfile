@@ -1,4 +1,4 @@
-FROM node:20-bookworm-slim AS build
+FROM node:24.22.1-bookworm-slim AS build
 WORKDIR /app
 
 COPY package.json package-lock.json* ./
@@ -9,7 +9,7 @@ COPY src ./src
 COPY public ./public
 RUN npm run build
 
-FROM node:20-bookworm-slim
+FROM node:24.22.1-bookworm-slim
 WORKDIR /app
 
 COPY package.json package-lock.json* ./
